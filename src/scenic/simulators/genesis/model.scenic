@@ -21,17 +21,104 @@ class GenesisObject(Object):
     # Note: Dynamic properties like position, velocity, speed, yaw, pitch, roll,
     # angularVelocity, angularSpeed, elevation are already defined in the base
     # Object class and will be automatically updated by the simulator
+    
+    def makeMorph(self):
+        """Create and return the Genesis morph for this object.
+        
+        This method should be implemented by each subclass to define
+        how to create the appropriate Genesis morph for that object type.
+        
+        Returns:
+            Genesis morph object
+        """
+        raise NotImplementedError(f"makeMorph not implemented for {self.__class__.__name__}")
 
 class GenesisBox(GenesisObject):
     """A box object in Genesis."""
     width: 0.5      # Default width in meters
     length: 0.5     # Default length in meters  
-    height: 0.7     # Default height in meters
+    height: 1.0     # Default height in meters
+    
+    def makeMorph(self):
+        """Create a Genesis Box morph."""
+        position = (self.position.x, self.position.y, self.position.z)
+        return gs.morphs.Box(
+            size=(self.width, self.length, self.height),
+            pos=position,
+            fixed=False  # Make object dynamic, not static
+        )
+
+class GenesisPlane(GenesisObject):
+    """A plane object in Genesis (e.g., ground plane)."""
+    normal: (0, 0, 1)           # Default normal vector (pointing up)
+    allowCollisions: True       # Allow other objects to intersect with plane
+    
+    def makeMorph(self):
+        """Create a Genesis Plane morph."""
+        position = (self.position.x, self.position.y, self.position.z)
+        return gs.morphs.Plane(
+            pos=position,
+            normal=self.normal
+        )
+
+class GenesisDrone(GenesisObject):
+    """A drone object in Genesis with propeller animation."""
+    model: "RACE"               # Drone model: 'CF2X', 'CF2P', or 'RACE'
+    drone_file: ""              # Optional custom URDF file (uses built-in model if empty)
+    COM_link_name: "center_of_mass_link"  # Center of mass link name
+    propellers_link_names: ["prop0_link", "prop1_link", "prop2_link", "prop3_link"]  # Propeller links
+    propellers_spin: [-1, 1, -1, 1]      # Spin direction: 1=CCW, -1=CW
+    
+    def makeMorph(self):
+        """Create a Genesis Drone morph."""
+        position = (self.position.x, self.position.y, self.position.z)
+        
+        # Create drone morph using Genesis Drone morph
+        if self.drone_file and self.drone_file.strip():
+            # Use custom URDF file if provided
+            return gs.morphs.Drone(
+                file=self.drone_file,
+                pos=position,
+                model=self.model,
+                COM_link_name=self.COM_link_name,
+                propellers_link_names=self.propellers_link_names,
+                propellers_spin=self.propellers_spin,
+                fixed=False  # Drones should be able to fly
+            )
+        else:
+            # Map model names to Genesis built-in URDF files
+            model_files = {
+                "CF2X": "urdf/drones/cf2x.urdf",
+                "CF2P": "urdf/drones/cf2p.urdf", 
+                "RACE": "urdf/drones/racer.urdf"
+            }
+            drone_file = model_files.get(self.model, "urdf/drones/cf2x.urdf")
+            
+            # Use built-in drone model with proper file path
+            return gs.morphs.Drone(
+                file=drone_file,
+                pos=position,
+                model=self.model,
+                COM_link_name=self.COM_link_name,
+                propellers_link_names=self.propellers_link_names,
+                propellers_spin=self.propellers_spin,
+                fixed=False  # Drones should be able to fly
+            )
 
 class GenesisRobot(GenesisObject):
     """A robot loaded from MJCF/URDF in Genesis."""
     
     robot_file: "/Users/pescado/traffic_sim/Genesis/genesis/assets/xml/franka_emika_panda/panda.xml"  # Path to MJCF/URDF file
+    
+    def makeMorph(self):
+        """Create a Genesis Robot morph from MJCF/URDF file."""
+        position = (self.position.x, self.position.y, self.position.z)
+        
+        # MJCF files define their own physics properties - no need for 'fixed' parameter
+        return gs.morphs.MJCF(
+            file=self.robot_file,
+            pos=position
+        )
 
 # Set up global parameters with defaults
 if 'backend' not in globalParameters:

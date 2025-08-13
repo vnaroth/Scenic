@@ -4,7 +4,8 @@ import genesis as gs
 from scenic.core.simulators import Simulator, Simulation
 from scenic.core.vectors import Vector
 import numpy as np
-import threading 
+import threading
+import scenic.core.dynamics as dynamics 
 
 class GenesisSimulator(Simulator):
     """Scenic simulator interface for Genesis."""
@@ -41,32 +42,41 @@ class GenesisSimulation(Simulation):
         Runs the simulation loop in a background thread while displaying
         the Genesis viewer on the main thread.
         """
-        output = None
-        exception = None
+        # Disable stuck behavior timeout warnings when running in threaded mode
+        # since signal handling doesn't work in worker threads
+        original_timeout = dynamics.stuckBehaviorWarningTimeout
+        dynamics.stuckBehaviorWarningTimeout = 0
         
-        def simulation_worker():
-            nonlocal output, exception
-            try:
-                output = super(GenesisSimulation, self)._run(dynamicScenario, maxSteps)
-            except Exception as e:
-                exception = e
-        
-        # Start simulation in background thread
-        worker = threading.Thread(target=simulation_worker)
-        worker.start()
-        
-        # Start viewer on main thread (this will block until viewer closes)
-        if hasattr(self, 'gs_scene') and hasattr(self.gs_scene, 'viewer'):
-            self.gs_scene.viewer.start()
-        
-        # Wait for simulation thread to complete
-        worker.join()
-        
-        # Re-raise any exception that occurred in the simulation thread
-        if exception:
-            raise exception
+        try:
+            output = None
+            exception = None
             
-        return output
+            def sim_worker():
+                nonlocal output, exception
+                try:
+                    output = super(GenesisSimulation, self)._run(dynamicScenario, maxSteps)
+                except Exception as e:
+                    exception = e
+            
+            # Start simulation in background thread
+            worker = threading.Thread(target=sim_worker)
+            worker.start()
+            
+            # Check if geneisis scene exists if viewer is needed before starting viewer
+            if hasattr(self, 'gs_scene') and hasattr(self.gs_scene, 'viewer'):
+                self.gs_scene.viewer.start()
+            
+            # Wait for simulation thread to complete
+            worker.join()
+            
+            # Re-raise any exception that occurred in the simulation thread
+            if exception:
+                raise exception
+                
+            return output
+        finally:
+            # Restore original timeout setting
+            dynamics.stuckBehaviorWarningTimeout = original_timeout
 
     def setup(self):
         """Build the Genesis scene after all objects are created."""
@@ -86,6 +96,11 @@ class GenesisSimulation(Simulation):
         
         # Create Genesis scene with proper physics settings
         self.gs_scene = gs.Scene(
+            viewer_options=gs.options.ViewerOptions(
+            camera_pos=(5, 0.0, 5),
+            camera_lookat=(0.0, 0.0, 0.5),
+            camera_fov=40,
+            ),
             sim_options=gs.options.SimOptions(
                 dt=self.genesis_timestep,
                 gravity=gravity,
@@ -99,16 +114,8 @@ class GenesisSimulation(Simulation):
             show_viewer=scene_options.get('show_viewer', True)
         )
         
-        # Add ground plane if enabled
-        if scene_options.get('add_ground', True):
-            ground_material = gs.materials.Rigid(rho=1000.0, friction=1.0)
-            # Planes are automatically fixed (static) in Genesis
-            ground_plane = self.gs_scene.add_entity(
-                morph=gs.morphs.Plane(pos=(0, 0, 0), normal=(0, 0, 1)),
-                material=ground_material
-            )
-            if self.verbosity >= 3:
-                print(f"    Added ground plane: {ground_plane}")
+        # Ground plane is now created as a Scenic object in the scene file
+        # No need to hardcode it here
         
         # Call parent setup to create objects
         super().setup()
@@ -118,34 +125,26 @@ class GenesisSimulation(Simulation):
         
     def createObjectInSimulator(self, obj):
         """Create a Scenic object in Genesis."""
-        class_name = obj.__class__.__name__
-        
         if self.verbosity >= 3:
-            print(f"    Creating object {obj} of type {class_name}")
+            print(f"    Creating object {obj} of type {obj.__class__.__name__}")
         
-        if class_name not in ['GenesisBox', 'GenesisRobot']:
+        # Check if this is a Genesis object by looking for the makeMorph method
+        if not hasattr(obj, 'makeMorph'):
             if self.verbosity >= 3:
                 print(f"    Skipping object {obj} - not a Genesis object type")
             return  # Skip objects that aren't Genesis objects
             
-        # Create appropriate Genesis morph based on object type
-        morph = None
-        position = (obj.position.x, obj.position.y, obj.position.z)
-        
-        if class_name == 'GenesisBox':
-            morph = gs.morphs.Box(
-                size=(obj.width, obj.length, obj.height),
-                pos=position,
-                fixed=False  # Make object dynamic, not static
-            )
-        elif class_name == 'GenesisRobot':
-            # MJCF files define their own physics properties - no need for 'fixed' parameter
-            morph = gs.morphs.MJCF(
-                file=obj.robot_file,
-                pos=position
-            )
+        # Create Genesis morph using the object's makeMorph method
+        try:
+            morph = obj.makeMorph()
+        except Exception as e:
+            if self.verbosity >= 1:
+                print(f"    Error creating morph for {obj}: {e}")
+            return  # Skip objects that can't create morphs
         
         if morph is None:
+            if self.verbosity >= 3:
+                print(f"    Object {obj} returned None morph")
             return  # Skip objects that don't have Genesis morphs
         
         # Create Genesis material
