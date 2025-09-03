@@ -136,9 +136,17 @@ if 'precision' not in globalParameters:
 else:
     precision = globalParameters.precision
 
+# TODO: make substeps a parameter for robotics simulations, not in model.scenic
+# Optional physics substeps to improve stability (solves arm buzzing)
+if 'substeps' not in globalParameters:
+    substeps = 5
+else:
+    substeps = globalParameters.substeps
+
 # Create the simulator instance that Scenic will use
 simulator GenesisSimulator(
     backend=backend,
     precision=precision,
-    show_viewer=show_viewer
+    show_viewer=show_viewer,
+    substeps=substeps
 )

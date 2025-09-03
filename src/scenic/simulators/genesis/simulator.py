@@ -76,6 +76,7 @@ class GenesisSimulation(Simulation):
             return output
         finally:
             # Restore original timeout setting
+            # Only useful if running back-to-back simulations since it's global var
             dynamics.stuckBehaviorWarningTimeout = original_timeout
 
     def setup(self):
@@ -122,7 +123,8 @@ class GenesisSimulation(Simulation):
         
         # Build the Genesis scene after all objects are added
         self.gs_scene.build()
-        
+    
+    # TODO: raise exception if called after scene has been built  
     def createObjectInSimulator(self, obj):
         """Create a Scenic object in Genesis."""
         if self.verbosity >= 3:
@@ -148,6 +150,7 @@ class GenesisSimulation(Simulation):
             return  # Skip objects that don't have Genesis morphs
         
         # Create Genesis material
+        # TODO: remove hardcoded density and friction, add to models.scenic
         density = getattr(obj, 'density', 200.0)
         friction = getattr(obj, 'friction', 1.0)
         material = gs.materials.Rigid(rho=density, friction=friction)
