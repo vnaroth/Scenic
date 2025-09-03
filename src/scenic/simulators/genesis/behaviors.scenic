@@ -63,29 +63,15 @@ behavior HomePosition():
     for _ in range(100):
         wait
 
-# TODO: Break up this behavior into basic blocks: Pickup, rotate, drop, etc
-# picks up a block at a given coordinate, rotates 90 degrees CC, and drops block
-behavior PickAndRotate(pick_pos=None, pre_grasp_offset=0.23, reach_offset=0.11, lift_offset=0.26, drop_center=[0.0, 0.0], drop_angle_deg=90.0):
+behavior SetupRobot():
     """
-    Minimal pick-and-place following the Genesis IK tutorial:
-    - Pre-grasp via inverse_kinematics + plan_path
-    - Reach down
-    - Force-close gripper
-    - Lift
-
-    Requires a valid pick_pos and a Franka arm.
+    Setup robot with appropriate control gains and force limits.
+    Should be called before performing any manipulation tasks.
     """
     if not hasattr(self, 'genesis_entity') or self.genesis_entity is None:
         abort("Agent does not have a Genesis entity")
 
     entity = self.genesis_entity
-
-    # Get end-effector link (Franka)
-    end_effector = entity.get_link('hand')
-
-    # Dofs
-    motors_dof = np.arange(7)
-    fingers_dof = np.arange(7, 9)
 
     # Gains from Genesis tutorial (Franka specific)
     # Per-DOF proportional gains for the low-level PD controller
@@ -102,91 +88,165 @@ behavior PickAndRotate(pick_pos=None, pre_grasp_offset=0.23, reach_offset=0.11, 
         np.array([-87, -87, -87, -87, -12, -12, -12, -100, -100]),
         np.array([ 87,  87,  87,  87,  12,  12,  12,  100,  100]),
     )
+    
+    # Wait one timestep to ensure settings are applied
+    wait
 
-    # Ensure pick_pos provided
-    if pick_pos is None:
-        abort("DocPickAndPlace requires pick_pos=[x, y, z]")
 
-    # Compute poses from target pick position
+behavior MoveToPosition(target_pos, target_quat=None, use_path_planning=True, num_waypoints=200):
+    """
+    Move the robot end-effector to a target position and orientation.
+    
+    Args:
+        target_pos: [x, y, z] position for the end-effector
+        target_quat: [w, x, y, z] quaternion orientation (default: [0, 1, 0, 0])
+        use_path_planning: Whether to use OMPL path planning (default: True)
+        num_waypoints: Number of waypoints for path planning (default: 200)
+    """
+    if not hasattr(self, 'genesis_entity') or self.genesis_entity is None:
+        abort("Agent does not have a Genesis entity")
+
+    entity = self.genesis_entity
+    
+    # Get end-effector link (Franka)
+    end_effector = entity.get_link('hand')
+    motors_dof = np.arange(7)
+    
+    # Default orientation if not provided
+    if target_quat is None:
+        target_quat = np.array([0, 1, 0, 0])
+    
+    # Compute inverse kinematics
+    qpos = entity.inverse_kinematics(
+        link=end_effector,
+        pos=np.array(target_pos),
+        quat=np.array(target_quat),
+    )
+    
+    if use_path_planning:
+        # Plan and execute path using OMPL
+        path = entity.plan_path(qpos_goal=qpos, num_waypoints=num_waypoints)
+        for waypoint in path:
+            entity.control_dofs_position(waypoint)
+            wait
+        # Allow robot to settle at final position
+        for _ in range(100):
+            wait
+    else:
+        # Direct movement to target
+        entity.control_dofs_position(qpos[:-2], motors_dof)
+        for _ in range(50):
+            wait
+
+
+behavior Pickup(pick_pos, pre_grasp_offset=0.23, reach_offset=0.11, grasp_force=0.8):
+    """
+    Pick up an object at the specified position.
+    
+    Args:
+        pick_pos: [x, y, z] position of the object to pick up
+        pre_grasp_offset: How high above the object to start (default: 0.23m)
+        reach_offset: How close to the object surface to reach (default: 0.11m)  
+        grasp_force: Force to apply when grasping (default: 0.8N)
+    """
+    if not hasattr(self, 'genesis_entity') or self.genesis_entity is None:
+        abort("Agent does not have a Genesis entity")
+
+    entity = self.genesis_entity
+    motors_dof = np.arange(7)
+    fingers_dof = np.arange(7, 9)
+    
     px = float(pick_pos[0])
     py = float(pick_pos[1])
     pz = float(pick_pos[2])
-    pre_grasp_z = pz + float(pre_grasp_offset)
-    reach_z = pz + float(reach_offset)
-    lift_z = pz + float(lift_offset)
-
-    # Pre-grasp pose
-    # qpos stores IK path, each index is a join
-    qpos = entity.inverse_kinematics(
-        link=end_effector,
-        pos=np.array([px, py, pre_grasp_z]),
-        quat=np.array([0, 1, 0, 0]),
-    )
-    # Open gripper
-    # try:
-    #     qpos[-2:] = 0.04
-    # except:
-    #     pass
-    # Plan and execute pre-grasp path
-    # uses ompl to calculate robotic arm path to goal
-    path = entity.plan_path(qpos_goal=qpos, num_waypoints=200)
-    for waypoint in path:
-        entity.control_dofs_position(waypoint)
-        wait
-    # Allow robot to reach last waypoint
-    for _ in range(100):
-        wait
-
-    # Reach down
-    qpos = entity.inverse_kinematics(
-        link=end_effector,
-        pos=np.array([px, py, reach_z]),
-        quat=np.array([0, 1, 0, 0]),
-    )
-    entity.control_dofs_position(qpos[:-2], motors_dof)
+    
+    # Move to pre-grasp position
+    pre_grasp_pos = [px, py, pz + float(pre_grasp_offset)]
+    do MoveToPosition(pre_grasp_pos, use_path_planning=True)
+    
+    # Reach down to grasp position
+    reach_pos = [px, py, pz + float(reach_offset)]
+    do MoveToPosition(reach_pos, use_path_planning=False)
+    
+    # Close gripper with force control
+    entity.control_dofs_force(np.array([-float(grasp_force), -float(grasp_force)]), fingers_dof)
     for _ in range(50):
         wait
 
-    # Grasp with force control
-    entity.control_dofs_position(qpos[:-2], motors_dof)
-    entity.control_dofs_force(np.array([-0.8, -0.8]), fingers_dof)
-    for _ in range(50):
-        wait
 
-    # Lift
-    qpos = entity.inverse_kinematics(
-        link=end_effector,
-        pos=np.array([px, py, lift_z]),
-        quat=np.array([0, 1, 0, 0]),
-    )
-    entity.control_dofs_position(qpos[:-2], motors_dof)
-    for _ in range(50):
-        wait
+behavior Lift(lift_offset=0.26):
+    """
+    Lift the currently grasped object by the specified offset.
+    
+    Args:
+        lift_offset: How high to lift the object (default: 0.26m)
+    """
+    if not hasattr(self, 'genesis_entity') or self.genesis_entity is None:
+        abort("Agent does not have a Genesis entity")
 
-    # Move along a quarter circle about drop_center by drop_angle_deg, then drop
-    cx = float(drop_center[0])
-    cy = float(drop_center[1])
-    dx = px - cx
-    dy = py - cy
-    ang = float(drop_angle_deg) * np.pi / 180.0
+    entity = self.genesis_entity
+    end_effector = entity.get_link('hand')
+    
+    # Get current end-effector position and convert to CPU if it's a tensor
+    current_pos = end_effector.get_pos()
+    if hasattr(current_pos, 'cpu'):
+        current_pos = current_pos.cpu().numpy()
+    
+    # Lift to new position
+    lift_pos = [current_pos[0], current_pos[1], current_pos[2] + float(lift_offset)]
+    do MoveToPosition(lift_pos, use_path_planning=False)
+
+
+behavior RotateAboutCenter(center_pos, angle_deg=90.0):
+    """
+    Rotate the end-effector about a center point by the specified angle.
+    
+    Args:
+        center_pos: [x, y] center point to rotate around
+        angle_deg: Angle to rotate in degrees (default: 90.0)
+    """
+    if not hasattr(self, 'genesis_entity') or self.genesis_entity is None:
+        abort("Agent does not have a Genesis entity")
+
+    entity = self.genesis_entity
+    end_effector = entity.get_link('hand')
+    
+    # Get current position and convert to CPU if it's a tensor
+    current_pos = end_effector.get_pos()
+    if hasattr(current_pos, 'cpu'):
+        current_pos = current_pos.cpu().numpy()
+    
+    cx = float(center_pos[0])
+    cy = float(center_pos[1])
+    
+    # Calculate rotation
+    # TODO: use built-in Scenic conversion tools
+    dx = current_pos[0] - cx
+    dy = current_pos[1] - cy
+    ang = float(angle_deg) * np.pi / 180.0
     cos_a = np.cos(ang)
     sin_a = np.sin(ang)
     rx = cos_a * dx - sin_a * dy
     ry = sin_a * dx + cos_a * dy
-    drop_x = cx + rx
-    drop_y = cy + ry
+    
+    # New position after rotation
+    new_pos = [cx + rx, cy + ry, current_pos[2]]
+    do MoveToPosition(new_pos, use_path_planning=False)
 
-    # Call IK again to find how to rotate xyz degrees
-    qpos = entity.inverse_kinematics(
-        link=end_effector,
-        pos=np.array([drop_x, drop_y, lift_z]),
-        quat=np.array([0, 1, 0, 0]),
-    )
-    entity.control_dofs_position(qpos[:-2], motors_dof)
-    for _ in range(50):
-        wait
 
-    # Open gripper to release (drop)
+behavior Drop():
+    """
+    Drop the currently grasped object by opening the gripper.
+    """
+    if not hasattr(self, 'genesis_entity') or self.genesis_entity is None:
+        abort("Agent does not have a Genesis entity")
+
+    entity = self.genesis_entity
+    fingers_dof = np.arange(7, 9)
+    
+    # Open gripper to release object
     entity.control_dofs_position(np.array([0.04, 0.04]), fingers_dof)
     for _ in range(50):
         wait
+
+
