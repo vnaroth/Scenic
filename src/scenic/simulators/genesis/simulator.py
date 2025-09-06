@@ -25,7 +25,7 @@ class GenesisSimulation(Simulation):
         timestep = kwargs.pop('timestep', 0.01)
         if timestep is None:
             timestep = 0.01
-            
+            # TODO: look into making timestep larger
         # Store Genesis options for later use
         self.genesis_options = genesis_options
         self.genesis_timestep = timestep

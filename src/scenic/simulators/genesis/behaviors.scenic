@@ -1,5 +1,3 @@
-"""Behaviors for controlling Genesis robotic arms in Scenic scenarios."""
-
 import numpy as np
 from actions import *  # Import our custom actions
 try:
@@ -7,9 +5,8 @@ try:
 except Exception:
     torch = None
 
- 
-
-
+# TODO: Break up behaviors even more (Pickup should use a separate grasp behavior)
+# Note: Path planning fails when holding objects
 behavior ControlGripper(gripper_state, force=1.0):
     """
     Control the robot gripper.
@@ -24,7 +21,7 @@ behavior ControlGripper(gripper_state, force=1.0):
     
     entity = self.genesis_entity
     
-    # Assume gripper DOFs are the last 2 DOFs (like Franka)
+    # Gripper DOFs are the last 2 DOFs
     total_dofs = entity.n_dofs
     gripper_dofs = np.arange(total_dofs - 2, total_dofs)
     
@@ -36,6 +33,7 @@ behavior ControlGripper(gripper_state, force=1.0):
         take SetDOFForceAction(np.array([-force, -force]), gripper_dofs)
     else:
         # Specific position
+        # Convert gripper_state to float if it's a string, should add more error checking
         position = float(gripper_state)
         take SetDOFPositionAction(np.array([position, position]), gripper_dofs)
     
@@ -43,25 +41,21 @@ behavior ControlGripper(gripper_state, force=1.0):
     for _ in range(20):
         wait
 
-
- 
-
-
-behavior HomePosition():
-    """Move robot to a safe home position."""
+# behavior HomePosition():
+#     """Move robot to a safe home position."""
     
-    if not hasattr(self, 'genesis_entity') or self.genesis_entity is None:
-        abort("Agent does not have a Genesis entity")
+#     if not hasattr(self, 'genesis_entity') or self.genesis_entity is None:
+#         abort("Agent does not have a Genesis entity")
     
-    # Default home joint positions (similar to Franka examples)
-    home_joints = np.array([0, 0, 0, 0, 0, 0, 0])  # 7 DOF arm
-    motor_dofs = np.arange(7)
+#     # Default home joint positions (similar to Franka examples)
+#     home_joints = np.array([0, 0, 0, 0, 0, 0, 0])  # 7 DOF arm
+#     motor_dofs = np.arange(7)
     
-    take SetDOFPositionAction(home_joints, motor_dofs)
+#     take SetDOFPositionAction(home_joints, motor_dofs)
     
-    # Wait for robot to reach home position
-    for _ in range(100):
-        wait
+#     # Wait for robot to reach home position
+#     for _ in range(100):
+#         wait
 
 behavior SetupRobot():
     """
@@ -93,7 +87,7 @@ behavior SetupRobot():
     wait
 
 
-behavior MoveToPosition(target_pos, target_quat=None, use_path_planning=True, num_waypoints=200):
+behavior MoveToPosition(target_pos, target_quat=None, use_path_planning=True, num_waypoints=50):
     """
     Move the robot end-effector to a target position and orientation.
     
@@ -122,7 +116,9 @@ behavior MoveToPosition(target_pos, target_quat=None, use_path_planning=True, nu
         pos=np.array(target_pos),
         quat=np.array(target_quat),
     )
-    
+    # TODO: rewrite path planning to still create the path, but use direct movement to reach each waypoint through tolerances
+    # have tolerances for intertia: make sure arm comes to absolute rest at each way point, get properties
+    # option: check tolerance once motion is complete
     if use_path_planning:
         # Plan and execute path using OMPL
         path = entity.plan_path(qpos_goal=qpos, num_waypoints=num_waypoints)
@@ -153,9 +149,11 @@ behavior Pickup(pick_pos, pre_grasp_offset=0.23, reach_offset=0.11, grasp_force=
         abort("Agent does not have a Genesis entity")
 
     entity = self.genesis_entity
+    # Create joint indices followed by gripper indices
     motors_dof = np.arange(7)
     fingers_dof = np.arange(7, 9)
     
+    # Seperate pick position into x, y, z
     px = float(pick_pos[0])
     py = float(pick_pos[1])
     pz = float(pick_pos[2])
@@ -212,10 +210,12 @@ behavior RotateAboutCenter(center_pos, angle_deg=90.0):
     end_effector = entity.get_link('hand')
     
     # Get current position and convert to CPU if it's a tensor
+    # This solves tensor errors when accessing position
     current_pos = end_effector.get_pos()
     if hasattr(current_pos, 'cpu'):
         current_pos = current_pos.cpu().numpy()
     
+    # x,y center coordinates
     cx = float(center_pos[0])
     cy = float(center_pos[1])
     

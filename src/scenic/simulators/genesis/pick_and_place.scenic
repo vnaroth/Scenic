@@ -1,8 +1,8 @@
-"""Pick-and-place scenario using Genesis IK and motion planning.
+"""Probabilistic pick-and-place scenario using Genesis IK and motion planning.
 
-This scenario loads a Franka arm and a small cube, then performs a simple
-pick-and-place using inverse_kinematics and plan_path as documented in the
-Genesis user guide (IK & Motion Planning).
+This scenario loads a Franka arm and randomly places a small cube within the
+robot's reachable workspace, then performs pick-and-place using the cube's
+actual position. This demonstrates Scenic's probabilistic features.
 """
 
 # Import the Genesis world model
@@ -18,13 +18,20 @@ param show_viewer = True
 # World
 ground = new GenesisPlane at (0, 0, 0)
 
-# Small cube to grasp (4cm per side), placed in front of the robot
-cube = new GenesisBox at (0.65, 0.0, 0.02),
+# Define the robot's reachable workspace as a circular region
+# Franka arm has roughly 0.85m reach, so we use 0.7m for safe manipulation
+robot_base = (0, 0, 0)
+reachable_workspace = CircularRegion(robot_base, radius=0.7)
+
+# Small cube to grasp (4cm per side), randomly placed within reachable workspace
+# Scenic will automatically sample a position within the circular region
+cube_position = new Point in reachable_workspace
+cube = new GenesisBox on reachable_workspace,
     with width 0.04,
     with length 0.04,
     with height 0.04
 
-#cube2 = new GenesisBox at (2.65, 2.0, 0.02),
+# cube2 = new GenesisBox at (0.58, 0.58, 0.02),
 #    with width 0.04,
 #    with length 0.04,
 #    with height 0.04
@@ -32,7 +39,7 @@ cube = new GenesisBox at (0.65, 0.0, 0.02),
 # Composite behavior using the new modular components
 behavior PickAndRotate(pick_pos=None, pre_grasp_offset=0.23, reach_offset=0.11, lift_offset=0.26, drop_center=[0.0, 0.0], drop_angle_deg=90.0):
     """
-    Composite pick-and-place behavior that combines the basic behaviors:
+    Pick-and-place behavior that combines these basic behaviors:
     - Setup robot configuration
     - Pick up object at specified position
     - Lift object
@@ -69,12 +76,8 @@ behavior PickAndRotate(pick_pos=None, pre_grasp_offset=0.23, reach_offset=0.11, 
     do Drop()
 
 
-# Robot
-robot = new GenesisRobot at (0, 0, 0),
+# Robot - position automatically adapts to cube's randomly sampled position
+robot = new GenesisRobot at robot_base,
     with robot_file "xml/franka_emika_panda/panda.xml",
     with behavior PickAndRotate(pick_pos=[cube.position.x, cube.position.y, cube.position.z])
-
-# robot2 = new GenesisRobot at (2, 2, 0),
-#    with robot_file "xml/franka_emika_panda/panda.xml",
-#    with behavior PickAndRotate(pick_pos=[cube2.position.x, cube2.position.y, cube2.position.z])
 
