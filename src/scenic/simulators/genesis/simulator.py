@@ -36,47 +36,21 @@ class GenesisSimulation(Simulation):
         # Call parent constructor
         super().__init__(scene, timestep=timestep, **kwargs)
 
+    # TODO: Genesis version bump may allow us to remove this
     def _run(self, dynamicScenario, maxSteps):
         """Run the simulation with Genesis viewer support.
         
         Runs the simulation loop in a background thread while displaying
         the Genesis viewer on the main thread.
         """
-        # Disable stuck behavior timeout warnings when running in threaded mode
-        # since signal handling doesn't work in worker threads
+        # Disable stuck-behavior timeout warning during run
         original_timeout = dynamics.stuckBehaviorWarningTimeout
         dynamics.stuckBehaviorWarningTimeout = 0
-        
+
         try:
-            output = None
-            exception = None
-            
-            def sim_worker():
-                nonlocal output, exception
-                try:
-                    output = super(GenesisSimulation, self)._run(dynamicScenario, maxSteps)
-                except Exception as e:
-                    exception = e
-            
-            # Start simulation in background thread
-            worker = threading.Thread(target=sim_worker)
-            worker.start()
-            
-            # Check if geneisis scene exists if viewer is needed before starting viewer
-            if hasattr(self, 'gs_scene') and hasattr(self.gs_scene, 'viewer'):
-                self.gs_scene.viewer.start()
-            
-            # Wait for simulation thread to complete
-            worker.join()
-            
-            # Re-raise any exception that occurred in the simulation thread
-            if exception:
-                raise exception
-                
-            return output
+            # Run simulation on the main thread so viewer updates occur on the creating thread
+            return super(GenesisSimulation, self)._run(dynamicScenario, maxSteps)
         finally:
-            # Restore original timeout setting
-            # Only useful if running back-to-back simulations since it's global var
             dynamics.stuckBehaviorWarningTimeout = original_timeout
 
     def setup(self):
@@ -98,6 +72,7 @@ class GenesisSimulation(Simulation):
         # Create Genesis scene with proper physics settings
         self.gs_scene = gs.Scene(
             viewer_options=gs.options.ViewerOptions(
+            res=(600, 450),
             camera_pos=(5, 0.0, 5),
             camera_lookat=(0.0, 0.0, 0.5),
             camera_fov=40,

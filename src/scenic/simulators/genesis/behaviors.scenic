@@ -87,7 +87,7 @@ behavior SetupRobot():
     wait
 
 
-behavior MoveToPosition(target_pos, target_quat=None, use_path_planning=True, num_waypoints=50):
+behavior MoveToPosition(target_pos, target_quat=None, use_path_planning=True, num_waypoints=50, position_tolerance=0.01, settle_tolerance=0.001, settle_steps=8):
     """
     Move the robot end-effector to a target position and orientation.
     
@@ -96,6 +96,9 @@ behavior MoveToPosition(target_pos, target_quat=None, use_path_planning=True, nu
         target_quat: [w, x, y, z] quaternion orientation (default: [0, 1, 0, 0])
         use_path_planning: Whether to use OMPL path planning (default: True)
         num_waypoints: Number of waypoints for path planning (default: 200)
+        position_tolerance: Distance tolerance to consider goal reached (meters)
+        settle_tolerance: Per-step displacement threshold to consider motion settled (meters/step)
+        settle_steps: Consecutive settled steps required to finish
     """
     if not hasattr(self, 'genesis_entity') or self.genesis_entity is None:
         abort("Agent does not have a Genesis entity")
@@ -116,23 +119,47 @@ behavior MoveToPosition(target_pos, target_quat=None, use_path_planning=True, nu
         pos=np.array(target_pos),
         quat=np.array(target_quat),
     )
-    # TODO: rewrite path planning to still create the path, but use direct movement to reach each waypoint through tolerances
-    # have tolerances for intertia: make sure arm comes to absolute rest at each way point, get properties
-    # option: check tolerance once motion is complete
+    # Follow planned waypoints using direct control and settle at each, then
+    # finish by enforcing goal position and settling tolerances to avoid
+    # hardcoded pauses.
     if use_path_planning:
-        # Plan and execute path using OMPL
+        # Plan using OMPL but drive with direct position control
         path = entity.plan_path(qpos_goal=qpos, num_waypoints=num_waypoints)
         for waypoint in path:
             entity.control_dofs_position(waypoint)
+            # Advance one simulation step so the controller tracks the new waypoint
             wait
-        # Allow robot to settle at final position
-        for _ in range(100):
-            wait
+                
     else:
-        # Direct movement to target
+        # Direct movement to target joint configuration
         entity.control_dofs_position(qpos[:-2], motors_dof)
-        for _ in range(50):
-            wait
+    # decided to go with post action checking instead of waypoint to waypoint checking
+    # because waypoint to waypoint was highly sensitive to tolerances
+    # and also because this implementation worked well off the bat
+
+    # Final goal check: within position tolerance and settled for N steps
+    # TODO: try using velocity methods instead of comparing last position
+    prev_pos = None
+    within_tol_once = False
+    settled = 0
+    for _ in range(2000):
+        curr = end_effector.get_pos()
+        if hasattr(curr, 'cpu'):
+            curr = curr.cpu().numpy()
+        # Distance to goal position
+        dist = np.linalg.norm(curr - np.array(target_pos))
+        if dist <= float(position_tolerance):
+            within_tol_once = True
+        if prev_pos is not None:
+            step_disp = np.linalg.norm(curr - prev_pos)
+            if within_tol_once and step_disp <= float(settle_tolerance):
+                settled += 1
+            else:
+                settled = 0
+        prev_pos = curr
+        if within_tol_once and settled >= int(settle_steps):
+            break
+        wait
 
 
 behavior Pickup(pick_pos, pre_grasp_offset=0.23, reach_offset=0.11, grasp_force=0.8):
@@ -162,14 +189,17 @@ behavior Pickup(pick_pos, pre_grasp_offset=0.23, reach_offset=0.11, grasp_force=
     pre_grasp_pos = [px, py, pz + float(pre_grasp_offset)]
     do MoveToPosition(pre_grasp_pos, use_path_planning=True)
     
+    do ControlGripper("open")
     # Reach down to grasp position
     reach_pos = [px, py, pz + float(reach_offset)]
     do MoveToPosition(reach_pos, use_path_planning=False)
     
     # Close gripper with force control
-    entity.control_dofs_force(np.array([-float(grasp_force), -float(grasp_force)]), fingers_dof)
-    for _ in range(50):
-        wait
+    #entity.control_dofs_force(np.array([-float(grasp_force), -float(grasp_force)]), fingers_dof)
+    do ControlGripper("close")
+    wait
+    #for _ in range(20):
+        #wait
 
 
 behavior Lift(lift_offset=0.26):
@@ -192,7 +222,8 @@ behavior Lift(lift_offset=0.26):
     
     # Lift to new position
     lift_pos = [current_pos[0], current_pos[1], current_pos[2] + float(lift_offset)]
-    do MoveToPosition(lift_pos, use_path_planning=False)
+    # Skip end-of-move settling to allow immediate follow-up actions (e.g., rotate)
+    do MoveToPosition(lift_pos, use_path_planning=False, position_tolerance=0.015, settle_steps=0)
 
 
 behavior RotateAboutCenter(center_pos, angle_deg=90.0):
@@ -231,7 +262,8 @@ behavior RotateAboutCenter(center_pos, angle_deg=90.0):
     
     # New position after rotation
     new_pos = [cx + rx, cy + ry, current_pos[2]]
-    do MoveToPosition(new_pos, use_path_planning=False)
+    # Rotations are typically part of a larger sequence; speed up by skipping settle
+    do MoveToPosition(new_pos, use_path_planning=False, position_tolerance=0.02, settle_steps=0)
 
 
 behavior Drop():
@@ -246,7 +278,69 @@ behavior Drop():
     
     # Open gripper to release object
     entity.control_dofs_position(np.array([0.04, 0.04]), fingers_dof)
-    for _ in range(50):
+    for _ in range(20):
         wait
 
 
+
+
+behavior MoveHeldObjectTo(held_obj, target_pos, num_waypoints=50):
+    """
+    Move an already held object to a new target position using motion planning
+    that accounts for the object's geometry as attached to the end-effector.
+    
+    Args:
+        held_obj: Scenic object whose `genesis_entity` is the grasped object
+        target_pos: [x, y, z] target world position for the object's origin
+        num_waypoints: number of interpolated waypoints for the planned path
+    """
+    if not hasattr(self, 'genesis_entity') or self.genesis_entity is None:
+        abort("Agent does not have a Genesis entity")
+
+    if not hasattr(held_obj, 'genesis_entity') or held_obj.genesis_entity is None:
+        abort("held_obj is not a Genesis object with a genesis_entity")
+
+    entity = self.genesis_entity
+    held_entity = held_obj.genesis_entity
+
+    # End-effector link on the Franka
+    end_effector = entity.get_link('hand')
+
+    # Current EE pose
+    ee_pos = end_effector.get_pos()
+    if hasattr(ee_pos, 'cpu'):
+        ee_pos = ee_pos.cpu().numpy()
+    ee_quat = end_effector.get_quat()
+    if hasattr(ee_quat, 'cpu'):
+        ee_quat = ee_quat.cpu().numpy()
+
+    # Current held object position
+    obj_pos = held_entity.get_pos()
+    if hasattr(obj_pos, 'cpu'):
+        obj_pos = obj_pos.cpu().numpy()
+
+    # Keep current relative translation between EE and object
+    offset = obj_pos - ee_pos
+
+    # Desired EE position so that the object reaches target_pos with same offset
+    target_pos = np.asarray(target_pos, dtype=float)
+    target_ee_pos = target_pos - offset
+
+    # Compute goal joint configuration for the EE target (keep current EE orientation)
+    qpos_goal = entity.inverse_kinematics(
+        link=end_effector,
+        pos=np.array(target_ee_pos),
+        quat=np.array(ee_quat),
+    )
+    # do ControlGripper("close")
+    # Plan while treating the object as attached to the EE for collision checking
+    path = entity.plan_path(
+        qpos_goal=qpos_goal,
+        num_waypoints=num_waypoints,
+        ee_link_name="hand",
+        with_entity=held_entity,
+    )
+    # Execute the planned path
+    for waypoint in path:
+        entity.control_dofs_position(waypoint)
+        wait

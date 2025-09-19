@@ -108,6 +108,13 @@ class GenesisDrone(GenesisObject):
 class GenesisRobot(GenesisObject):
     """A robot loaded from MJCF/URDF in Genesis."""
     
+    # Provide a conservative Scenic bounding box for validation/collision checks.
+    # doesn't affect the simulator's pov of geometry (which comes from MJCF);
+    # they only inform Scenic's pre-simulation intersection tests.
+    width: 0.30
+    length: 0.30
+    height: 1.10
+    
     robot_file: "/Users/pescado/traffic_sim/Genesis/genesis/assets/xml/franka_emika_panda/panda.xml"  # Path to MJCF/URDF file
     
     def makeMorph(self):
