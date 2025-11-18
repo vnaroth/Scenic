@@ -1,28 +1,45 @@
-"""RL Grasp Training Scenario
+"""RL Grasp Training Scenario - Thin Ring
 
 This scenario defines a randomized grasping task with:
-- Franka robot at origin (fixed position)
+- Franka Panda robot at origin with target configuration
 - Cubes only spawning along a thin ring with randomized orientation
 
-Run with batching for parallel RL training:
-  python rl_grasp_eval.py --exp_name scenic_grasp --num_envs 30 --max_steps 400 --file thin_ring.scenic --record
+Run with RL training:
+  scenic thin_ring.scenic
+  
+Override parameters from CLI:
+  scenic thin_ring.scenic --param num_envs 128 --param max_iterations 400
+
+Run evaluation:
+  python rl_grasp_eval.py --exp_name thin_ring --num_envs 30 --max_steps 400 --file thin_ring.scenic --record
 """
+
+# Training configuration parameters
+param train = True
+param num_envs = 6
+param max_iterations = 400
+param vis = False
+param exp_name = "thin_ring"
+
 import math
 model scenic.simulators.genesis.model
 
 
 box_workspace = CircularRegion((0.0, 0.0, 0.0), radius=0.8)
 
-box = new GenesisBox on box_workspace,
+# Define target object
+box = new GenesisBox in box_workspace,
     with width 0.08,           
     with length 0.03,
     with height 0.06,
     with yaw Normal(-180 deg, 180 deg),    
-    #with pitch Range(-45 deg, 45 deg),    
-    #with roll Range(-45 deg, 45 deg),     
-    #with color (Range(0.3, 1.0), Range(0.3, 1.0), Range(0.3, 1.0)),  # Only changes from training to training, not per episode
-    with friction 0.5,                # Material property
-    with collision False,             # No collision (box is just a visual target)
-    with fixed True                   # Fixed in place (doesn't move during episode)
+    with friction 0.5,
+    with collision False,
+    with fixed True
 
-require math.sqrt(box.position.x * box.position.x + box.position.y * box.position.y) > 0.7 # ensure box is at least 0.25m from origin
+# Define robot with target
+robot = new GenesisPanda at (0, 0, 0),
+    with target_object box,
+    with target_offset Vector(0, 0, 0.15)  # 15cm hover above box
+
+require distance from robot to box > 0.6  # ensure box is at least 0.7m from origin

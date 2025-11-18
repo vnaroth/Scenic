@@ -109,8 +109,9 @@ def distanceToLine(point, a, b):
     return abs((px * nx) + (py * ny))
 
 
-# Fastest known way to make a Shapely Point from a list/tuple/Vector
-makeShapelyPoint = shapely.lib.points
+# Create Shapely Point from a list/tuple/Vector
+# Note: shapely.geometry.Point works with Shapely 2.x API
+makeShapelyPoint = shapely.geometry.Point
 
 
 def polygonUnion(polys, buf=0, tolerance=0, holeTolerance=0.002):

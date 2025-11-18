@@ -50,8 +50,19 @@ class ScenicRLGraspEnv:
         self.action_scales = torch.tensor(env_cfg["action_scales"], device=self.device)
         self.verbosity = 1  # For debugging output (set to 2 to see Scenic sampling details)
         
+        # Sample one scene to extract robot configuration
+        initial_scene, _ = self.scenario.generate()
+        self.robot_config_from_scenic = self._extract_robot_config(initial_scene)
+        self.target_offset_from_scenic = self._extract_target_offset(initial_scene)
+        self.robot_position_from_scenic = self._extract_robot_position(initial_scene)
+        
         # Hover offset: target position is this many meters above the cube
         self.hover_offset_z = env_cfg.get("hover_offset_z", 0.0)  # Default: 0 (grasp cube directly)
+        
+        # Override hover_offset_z with Scenic-defined value
+        # TODO: hover_offset_z is from original rl implementation, should be removed later
+        if self.target_offset_from_scenic is not None:
+            self.hover_offset_z = self.target_offset_from_scenic.z
         
         # Build Genesis scene (matching Scenic-Genesis working implementation)
         self.scene = gs.Scene(
@@ -77,14 +88,18 @@ class ScenicRLGraspEnv:
         # Add ground
         self.scene.add_entity(gs.morphs.URDF(file="urdf/plane/plane.urdf", fixed=True))
         
-        # Add robot (copied from Genesis Manipulator setup)
+        # Add robot with position from Scenic (if available)
         material = gs.materials.Rigid()
+        robot_pos = self.robot_position_from_scenic if self.robot_position_from_scenic else (0.0, 0.0, 0.0)
         morph = gs.morphs.MJCF(
             file="xml/franka_emika_panda/panda.xml",
-            pos=(0.0, 0.0, 0.0),
+            pos=robot_pos,
             quat=(1.0, 0.0, 0.0, 0.0),
         )
         self.robot_entity = self.scene.add_entity(material=material, morph=morph)
+        
+        if self.verbosity >= 1 and self.robot_position_from_scenic:
+            print(f"Robot position from Scenic: {robot_pos}")
         
         # Add object (box) from Scenic definition
         self.object_entity = self._create_scenic_object()
@@ -176,6 +191,10 @@ class ScenicRLGraspEnv:
     
     def _setup_robot(self):
         """Setup robot control parameters (copied from Genesis Manipulator class)."""
+        # Update robot_cfg with Scenic-extracted config if available
+        if self.robot_config_from_scenic:
+            self.robot_cfg.update(self.robot_config_from_scenic)
+        
         # Get robot configuration
         self._arm_dof_dim = self.robot_entity.n_dofs - 2  # 7 arm DOFs
         self._gripper_dim = 2  # 2 gripper DOFs
@@ -549,3 +568,33 @@ class ScenicRLGraspEnv:
         center_finger_pos = (left_finger_pos + right_finger_pos) / 2
         center_finger_quat = left_finger_quat
         return torch.cat([center_finger_pos, center_finger_quat], dim=-1)
+    
+    def _extract_robot_config(self, scene):
+        """Extract GenesisPanda robot config from Scenic scene."""
+        for obj in scene.objects:
+            if obj.__class__.__name__ == 'GenesisPanda':
+                return {
+                    'ee_link_name': obj.ee_link_name,
+                    'gripper_link_names': obj.gripper_link_names,
+                    'default_arm_dof': obj.default_arm_dof,
+                    'default_gripper_dof': obj.default_gripper_dof,
+                    'ik_method': obj.ik_method,
+                }
+        return None  # Fall back to hardcoded config
+    
+    def _extract_target_offset(self, scene):
+        """Extract target offset from robot definition."""
+        for obj in scene.objects:
+            if obj.__class__.__name__ == 'GenesisPanda':
+                if hasattr(obj, 'target_offset'):
+                    return obj.target_offset
+        return None
+    
+    def _extract_robot_position(self, scene):
+        """Extract robot position from Scenic scene."""
+        for obj in scene.objects:
+            if obj.__class__.__name__ == 'GenesisPanda':
+                if hasattr(obj, 'position'):
+                    pos = obj.position
+                    return (float(pos.x), float(pos.y), float(pos.z))
+        return None

@@ -130,12 +130,29 @@ class GenesisRobot(GenesisObject):
             pos=position
         )
 
+class GenesisPanda(GenesisRobot):
+    """Franka Emika Panda robot with RL training support."""
+    
+    # Override robot file to use Panda
+    robot_file: "xml/franka_emika_panda/panda.xml"
+    
+    # RL-specific properties
+    target_object: None           # Object reference to reach toward
+    target_offset: Vector(0, 0, 0.15)  # Hover offset relative to target (default 15cm above)
+    
+    # Robot configuration (used by training env)
+    ee_link_name: "hand"
+    gripper_link_names: ["left_finger", "right_finger"]
+    default_arm_dof: [0.0, -0.785, 0.0, -2.356, 0.0, 1.571, 0.785]
+    default_gripper_dof: [0.04, 0.04]
+    ik_method: "dls_ik"
+
 # Set up global parameters with defaults
 if 'backend' not in globalParameters:
     backend = gs.gpu
 else:
     backend = globalParameters.backend
-
+ 
 if 'show_viewer' not in globalParameters:
     show_viewer = True
 else:

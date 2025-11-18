@@ -205,6 +205,9 @@ totalTime = time.time() - startTime
 if args.verbosity >= 1:
     print(f"Scenario constructed in {totalTime:.2f} seconds.")
 
+# See if we'll need to run train/eval branches
+train_mode = scenario.params.get('train', False)
+eval_mode = scenario.params.get('eval', False)
 if args.simulate:
     simulator = errors.callBeginningScenicTrace(scenario.getSimulator)
 
@@ -268,26 +271,68 @@ try:
                 )
 
         successCount = 0
-        while True:
-            scene, _ = generateScene()
-            if args.simulate:
-                success = runSimulation(scene)
-                if success:
-                    successCount += 1
-            else:
-                successCount += 1
-                if mode2D:
-                    if delay is None:
-                        scene.show2D(zoom=args.zoom)
-                    else:
-                        scene.show2D(zoom=args.zoom, block=False)
-                        plt.pause(delay)
-                        plt.clf()
+        
+        # Check if evaluation mode is enabled (already determined above)
+        if eval_mode:
+            # Run RL policy evaluation
+            num_envs = scenario.params.get('num_envs', 4)
+            max_steps = scenario.params.get('max_steps', 300)
+            exp_name = scenario.params.get('exp_name', 'scenic_rl')
+            checkpoint = scenario.params.get('checkpoint', None)
+            show_viewer = scenario.params.get('vis', True)  # Default to True for eval
+            record = scenario.params.get('record', False)
+            
+            if args.verbosity >= 1:
+                print(f"Starting RL evaluation with {num_envs} environments...")
+            simulator.evaluate(
+                scenario,
+                num_envs=num_envs,
+                max_steps=max_steps,
+                exp_name=exp_name,
+                checkpoint=checkpoint,
+                show_viewer=show_viewer,
+                record=record,
+                verbosity=args.verbosity
+            )
+        elif train_mode:
+            # Run RL training instead of normal simulation
+            num_envs = scenario.params.get('num_envs', 4)
+            max_iterations = scenario.params.get('max_iterations', 300)
+            exp_name = scenario.params.get('exp_name', 'scenic_rl')
+            show_viewer = scenario.params.get('vis', False)
+            
+            if args.verbosity >= 1:
+                print(f"Starting RL training with {num_envs} environments...")
+            simulator.train(
+                scenario,
+                num_envs=num_envs,
+                max_iterations=max_iterations,
+                exp_name=exp_name,
+                show_viewer=show_viewer,
+                verbosity=args.verbosity
+            )
+        else:
+            # Normal simulation/scene generation loop
+            while True:
+                scene, _ = generateScene()
+                if args.simulate:
+                    success = runSimulation(scene)
+                    if success:
+                        successCount += 1
                 else:
-                    scene.show(axes=args.axes)
+                    successCount += 1
+                    if mode2D:
+                        if delay is None:
+                            scene.show2D(zoom=args.zoom)
+                        else:
+                            scene.show2D(zoom=args.zoom, block=False)
+                            plt.pause(delay)
+                            plt.clf()
+                    else:
+                        scene.show(axes=args.axes)
 
-            if 0 < args.count <= successCount:
-                break
+                if 0 < args.count <= successCount:
+                    break
 
     else:  # Gather statistics over the specified number of scenes/iterations
         its = []
