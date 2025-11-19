@@ -9,7 +9,7 @@ actual position. This demonstrates Scenic's probabilistic features.
 model scenic.simulators.genesis.model
 
 # Use existing IK/motion behaviors
-from behaviors import *
+from scenic.simulators.genesis.behaviors import *
 
 # Simulation parameters
 param backend = gs.gpu

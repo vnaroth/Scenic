@@ -7,7 +7,7 @@ parameterized.
 """
 
 import numpy as np
-from actions import *  # Import our custom actions
+from scenic.simulators.genesis.actions import *  # Import our custom actions
 try:
     import torch  # type: ignore
 except Exception:

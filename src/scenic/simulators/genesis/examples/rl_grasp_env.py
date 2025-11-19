@@ -7,7 +7,6 @@ initial object poses. Compatible with rsl-rl's OnPolicyRunner.
 import torch
 import math
 from typing import Literal
-from scenic.simulators.genesis.utils.utils import euler_zyx_to_quat
 
 import genesis as gs
 from genesis.utils.geom import (
@@ -15,6 +14,7 @@ from genesis.utils.geom import (
     transform_quat_by_quat,
     transform_by_quat,
 )
+from scenic.simulators.genesis.utils.utils import euler_zyx_to_quat
 
 
 class ScenicRLGraspEnv:

@@ -65,50 +65,6 @@ class GenesisPlane(GenesisObject):
             normal=self.normal
         )
 
-class GenesisDrone(GenesisObject):
-    """A drone object in Genesis with propeller animation."""
-    model: "RACE"               # Drone model: 'CF2X', 'CF2P', or 'RACE'
-    drone_file: ""              # Optional custom URDF file (uses built-in model if empty)
-    COM_link_name: "center_of_mass_link"  # Center of mass link name
-    propellers_link_names: ["prop0_link", "prop1_link", "prop2_link", "prop3_link"]  # Propeller links
-    propellers_spin: [-1, 1, -1, 1]      # Spin direction: 1=CCW, -1=CW
-    
-    def makeMorph(self):
-        """Create a Genesis Drone morph."""
-        position = (self.position.x, self.position.y, self.position.z)
-        
-        # Create drone morph using Genesis Drone morph
-        if self.drone_file and self.drone_file.strip():
-            # Use custom URDF file if provided
-            return gs.morphs.Drone(
-                file=self.drone_file,
-                pos=position,
-                model=self.model,
-                COM_link_name=self.COM_link_name,
-                propellers_link_names=self.propellers_link_names,
-                propellers_spin=self.propellers_spin,
-                fixed=False  # Drones should be able to fly
-            )
-        else:
-            # Map model names to Genesis built-in URDF files
-            model_files = {
-                "CF2X": "urdf/drones/cf2x.urdf",
-                "CF2P": "urdf/drones/cf2p.urdf", 
-                "RACE": "urdf/drones/racer.urdf"
-            }
-            drone_file = model_files.get(self.model, "urdf/drones/cf2x.urdf")
-            
-            # Use built-in drone model with proper file path
-            return gs.morphs.Drone(
-                file=drone_file,
-                pos=position,
-                model=self.model,
-                COM_link_name=self.COM_link_name,
-                propellers_link_names=self.propellers_link_names,
-                propellers_spin=self.propellers_spin,
-                fixed=False  # Drones should be able to fly
-            )
-
 class GenesisRobot(GenesisObject):
     """A robot loaded from MJCF/URDF in Genesis."""
     

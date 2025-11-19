@@ -34,7 +34,7 @@ from rsl_rl.runners import OnPolicyRunner
 import genesis as gs
 import scenic
 
-from rl_grasp_env import ScenicRLGraspEnv
+from scenic.simulators.genesis.examples.rl_grasp_env import ScenicRLGraspEnv
 
 
 def load_rl_policy(env, train_cfg, log_dir, checkpoint=None):
@@ -122,8 +122,8 @@ def main():
     if os.path.isabs(args.file):
         scenario_path = args.file
     else:
-        # If relative path, look in same directory as script
-        scenario_path = os.path.join(os.path.dirname(__file__), args.file)
+        # Look relative to parent directory (genesis/)
+        scenario_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), args.file)
     
     if not os.path.exists(scenario_path):
         raise FileNotFoundError(f"Scenic file not found: {scenario_path}")

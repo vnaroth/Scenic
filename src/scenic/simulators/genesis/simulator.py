@@ -91,258 +91,6 @@ class GenesisSimulator(Simulator):
             batched_initial_scenes=scenes,
         )
         return sim
-    
-    def train(
-        self,
-        scenario,
-        num_envs=4,
-        max_iterations=300,
-        exp_name="scenic_rl",
-        show_viewer=False,
-        verbosity=1
-    ):
-        """Train RL agent using Scenic scenario for scene initialization.
-        
-        Args:
-            scenario: Scenic scenario to train on
-            num_envs: Number of parallel environments
-            max_iterations: Maximum training iterations
-            exp_name: Experiment name for logging
-            show_viewer: Whether to show Genesis viewer during training
-            verbosity: Verbosity level for logging
-        """
-        from pathlib import Path
-        import pickle
-        try:
-            from rsl_rl.runners import OnPolicyRunner
-        except ImportError:
-            raise ImportError(
-                "RL training requires rsl-rl-lib==2.2.4. "
-                "Install with: pip install rsl-rl-lib==2.2.4"
-            )
-        
-        # Initialize Genesis before anything else
-        if not gs._initialized:
-            gs.init(backend=gs.cpu, logging_level="warning", precision="32")
-        
-        from scenic.simulators.genesis.rl_grasp_env import ScenicRLGraspEnv
-        from scenic.simulators.genesis.rl_configs import get_task_cfgs, get_train_cfg
-        
-        # Get configurations
-        env_cfg, reward_scales, robot_cfg = get_task_cfgs()
-        rl_train_cfg = get_train_cfg(exp_name, max_iterations)
-        
-        # Override with CLI args
-        env_cfg["num_envs"] = num_envs
-        
-        # Setup logging
-        log_dir = Path("logs") / f"{exp_name}_rl"
-        log_dir.mkdir(parents=True, exist_ok=True)
-        with open(log_dir / "cfgs.pkl", "wb") as f:
-            pickle.dump((env_cfg, reward_scales, robot_cfg, rl_train_cfg), f)
-        
-        # Create environment (will extract robot config from scenario)
-        env = ScenicRLGraspEnv(
-            scenario=scenario,
-            env_cfg=env_cfg,
-            reward_cfg=reward_scales,
-            robot_cfg=robot_cfg,
-            show_viewer=show_viewer,
-        )
-        
-        if verbosity >= 1:
-            print(f"Training: {exp_name} | Envs: {num_envs} | Iterations: {max_iterations}")
-        
-        # Create and run PPO trainer
-        runner = OnPolicyRunner(env, rl_train_cfg, log_dir, device=gs.device)
-        runner.learn(num_learning_iterations=max_iterations, init_at_random_ep_len=True)
-        
-        if verbosity >= 1:
-            print(f"Training complete! Logs saved to: {log_dir}")
-    
-    def evaluate(
-        self,
-        scenario,
-        num_envs=4,
-        max_steps=300,
-        exp_name="scenic_rl",
-        checkpoint=None,
-        show_viewer=True,
-        record=False,
-        verbosity=1
-    ):
-        """Evaluate trained RL policy using Scenic scenario.
-        
-        Args:
-            scenario: Scenic scenario to evaluate on
-            num_envs: Number of parallel environments
-            max_steps: Maximum steps per episode
-            exp_name: Experiment name to load policy from
-            checkpoint: Specific checkpoint to load (None = latest)
-            show_viewer: Whether to show Genesis viewer
-            record: Whether to record video
-            verbosity: Verbosity level for logging
-        """
-        from pathlib import Path
-        import pickle
-        import re
-        import torch
-        from datetime import datetime
-        
-        try:
-            from rsl_rl.runners import OnPolicyRunner
-        except ImportError:
-            raise ImportError(
-                "RL evaluation requires rsl-rl-lib==2.2.4. "
-                "Install with: pip install rsl-rl-lib==2.2.4"
-            )
-        
-        # Initialize Genesis before anything else
-        if not gs._initialized:
-            gs.init(backend=gs.cpu, logging_level="warning", precision="32")
-        
-        from scenic.simulators.genesis.rl_grasp_env import ScenicRLGraspEnv
-        
-        # Load configurations from training
-        log_dir = Path("logs") / f"{exp_name}_rl"
-        if not log_dir.exists():
-            raise FileNotFoundError(
-                f"Log directory {log_dir} not found. "
-                f"Have you run training with --param exp_name {exp_name}?"
-            )
-        
-        if verbosity >= 1:
-            print(f"Loading from: {log_dir}")
-        
-        # Load saved configurations
-        cfgs_path = log_dir / "cfgs.pkl"
-        if not cfgs_path.exists():
-            raise FileNotFoundError(f"Configuration file {cfgs_path} not found")
-        
-        env_cfg, reward_cfg, robot_cfg, rl_train_cfg = pickle.load(open(cfgs_path, "rb"))
-        
-        # Override config for evaluation
-        env_cfg["num_envs"] = num_envs
-        env_cfg["visualize_camera"] = record
-        
-        # Create environment with viewer
-        if verbosity >= 1:
-            print(f"Creating evaluation environment with {num_envs} parallel envs...")
-        env = ScenicRLGraspEnv(
-            scenario=scenario,
-            env_cfg=env_cfg,
-            reward_cfg=reward_cfg,
-            robot_cfg=robot_cfg,
-            show_viewer=show_viewer,
-        )
-        
-        # Load trained policy
-        runner = OnPolicyRunner(env, rl_train_cfg, log_dir, device=gs.device)
-        
-        # Find checkpoint files
-        checkpoint_files = [f for f in log_dir.iterdir() if re.match(r"model_\d+\.pt", f.name)]
-        if not checkpoint_files:
-            raise FileNotFoundError(f"No checkpoint files found in {log_dir}")
-        
-        # Select checkpoint
-        if checkpoint is not None:
-            ckpt_path = log_dir / f"model_{checkpoint}.pt"
-            if not ckpt_path.exists():
-                raise FileNotFoundError(f"Checkpoint {ckpt_path} not found")
-            last_ckpt = ckpt_path
-        else:
-            # Load latest checkpoint
-            *_, last_ckpt = sorted(checkpoint_files)
-        
-        runner.load(last_ckpt)
-        if verbosity >= 1:
-            print(f"Loaded checkpoint: {last_ckpt}")
-        
-        policy = runner.get_inference_policy(device=gs.device)
-        
-        if verbosity >= 1:
-            print(f"\n{'='*60}")
-            print(f"Starting evaluation:")
-            print(f"  Experiment: {exp_name}")
-            print(f"  Environments: {num_envs}")
-            print(f"  Max steps: {max_steps}")
-            print(f"  Show viewer: {show_viewer}")
-            print(f"  Record: {record}")
-            print(f"{'='*60}\n")
-        
-        # Start recording if requested
-        if record and env_cfg.get("visualize_camera", False):
-            if verbosity >= 1:
-                print("Starting video recording...")
-            env.vis_cam.start_recording()
-        
-        # Reset environment
-        obs, _ = env.reset()
-        
-        # Run evaluation
-        total_reward = torch.zeros(env.num_envs, device=gs.device)
-        episode_lengths = torch.zeros(env.num_envs, device=gs.device)
-        num_successes = 0
-        num_episodes = 0
-        
-        with torch.no_grad():
-            for step in range(max_steps):
-                # Get action from policy
-                actions = policy(obs)
-                
-                # Render camera frame if recording
-                if record and env_cfg.get("visualize_camera", False):
-                    env.vis_cam.render()
-                
-                # Step environment
-                obs, rewards, dones, infos = env.step(actions)
-                
-                # Accumulate rewards
-                total_reward += rewards
-                episode_lengths += 1
-                
-                # Print progress periodically
-                if verbosity >= 1 and (step + 1) % 50 == 0:
-                    avg_reward = total_reward.mean().item() / max(episode_lengths.mean().item(), 1)
-                    print(f"Step {step+1:3d}/{max_steps} | Avg reward: {avg_reward:.4f}")
-                
-                # Handle resets
-                if dones.any():
-                    reset_envs = dones.nonzero(as_tuple=False).squeeze(-1)
-                    for env_idx in reset_envs:
-                        env_idx_val = env_idx.item()
-                        ep_reward = total_reward[env_idx].item()
-                        ep_length = episode_lengths[env_idx].item()
-                        success = infos.get("successes", torch.zeros_like(dones))[env_idx].item()
-                        
-                        if verbosity >= 1:
-                            status = "SUCCESS" if success > 0 else "TIMEOUT"
-                            print(f"Env {env_idx_val}: {status} | reward={ep_reward:.4f}, length={ep_length:.0f}")
-                        
-                        num_successes += int(success)
-                        num_episodes += 1
-                        total_reward[env_idx] = 0
-                        episode_lengths[env_idx] = 0
-        
-        # Stop recording if active
-        if record and env_cfg.get("visualize_camera", False):
-            if verbosity >= 1:
-                print("Stopping video recording...")
-            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-            video_filename = f"{exp_name}_eval_{timestamp}.mp4"
-            env.vis_cam.stop_recording(save_to_filename=video_filename, fps=60)
-            if verbosity >= 1:
-                print(f"Video saved to: {video_filename}")
-        
-        # Final statistics
-        if verbosity >= 1:
-            success_rate = (num_successes / num_episodes * 100) if num_episodes > 0 else 0
-            print(f"\n{'='*60}")
-            print(f"Evaluation complete!")
-            print(f"  Total steps: {max_steps}")
-            print(f"  Episodes completed: {num_episodes}")
-            print(f"  Success rate: {success_rate:.1f}%")
-            print(f"{'='*60}\n")
 
 class GenesisSimulation(Simulation):
     """Scenic simulation implementation for Genesis."""
@@ -890,6 +638,7 @@ class GenesisSimulation(Simulation):
                 obj_pos = _np.asarray(obj_pos, dtype=float).reshape(-1)[:3]
                 obj_quat = _np.asarray(obj_quat, dtype=float).reshape(-1)[:4]
         except Exception:
+            print("Error in get_obs")
             pass
 
         diff = ee_pos - obj_pos
@@ -903,14 +652,13 @@ class GenesisSimulation(Simulation):
 
     def get_reward(self):
         """Basic reward: negative distance ee to object."""
-        try:
-            if self._last_distance is None:
-                # Ensure obs computed
-                _ = self.get_obs()
-            if self._last_distance is not None:
-                return -self._last_distance
-        except Exception:
-            pass
+
+        if self._last_distance is None:
+            # Ensure obs computed
+            _ = self.get_obs()
+        if self._last_distance is not None:
+            return -self._last_distance
+
         return 0.0
 
     def get_info(self):

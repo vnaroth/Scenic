@@ -4,12 +4,6 @@ This scenario defines a randomized grasping task with:
 - Franka Panda robot at origin with target configuration
 - Cubes only spawning along a thin ring with randomized orientation
 
-Run with RL training:
-  scenic thin_ring.scenic
-  
-Override parameters from CLI:
-  scenic thin_ring.scenic --param num_envs 128 --param max_iterations 400
-
 Run evaluation:
   python rl_grasp_eval.py --exp_name thin_ring --num_envs 30 --max_steps 400 --file thin_ring.scenic --record
 """
@@ -26,6 +20,9 @@ model scenic.simulators.genesis.model
 
 
 box_workspace = CircularRegion((0.0, 0.0, 0.0), radius=0.8)
+
+# For RL Training, ground plane is defined in rl_grasp_env.py
+#ground = new GenesisPlane at (0, 0, 0)
 
 # Define target object
 box = new GenesisBox in box_workspace,
