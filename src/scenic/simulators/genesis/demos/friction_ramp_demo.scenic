@@ -24,6 +24,6 @@ board = new GenesisBox at ( 0.0, 0.0, 1.05 ), with width 2.5, with length 0.5, w
 
 # Slider box placed identically in all envs; only friction differs per env.
 # Adapter will apply per-env friction via entity.set_friction_ratio(..., envs_idx=[j]).
-slider = new GenesisBox at (-0.9, 0.0, 1.4), with width 0.3, with length 0.3, with height 0.3, with friction VerifaiRange(0.02, 1.5)
+slider = new GenesisBox at (-0.9, 0.0, 1.4), with width 0.3, with length 0.3, with height 0.3, with friction VerifaiRange(0.02, 1.2)
 
 

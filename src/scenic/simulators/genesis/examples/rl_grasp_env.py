@@ -77,7 +77,7 @@ class ScenicRLGraspEnv:
             #vis_options=gs.options.VisOptions(rendered_envs_idx=list(range(min(10, self.num_envs)))),
             vis_options=gs.options.VisOptions(rendered_envs_idx=list(range(self.num_envs))),
             viewer_options=gs.options.ViewerOptions(
-                res=(600, 450),
+                res=(1280, 720),
                 camera_pos=(2.0, 0.0, 2.5),
                 camera_lookat=(0.0, 0.0, 0.5),
                 camera_fov=40,

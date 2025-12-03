@@ -32,7 +32,6 @@ def compute_action_from_obs(obs, gain=0.15, max_action=0.03):
     # Extract the position difference between EE and object (X,Y,Z)
     diff = obs[:3]
     
-    # USE genesis code to run some policy to generate actions 
     # may have to adjust the batch dimensions
     
     
@@ -57,8 +56,7 @@ def compute_action_from_obs(obs, gain=0.15, max_action=0.03):
 
 
 def main():
-    """Demo with dynamic action computation - NO hardcoded strategies!
-    
+    """
     This demo shows proper gym usage:
     1. Environment provides observations
     2. Controller computes actions from observations

@@ -5,7 +5,7 @@ This scenario defines a randomized grasping task with:
 - Cubes only spawning along a thin ring with randomized orientation
 
 Run evaluation:
-  python rl_grasp_eval.py --exp_name thin_ring --num_envs 30 --max_steps 400 --file thin_ring.scenic --record
+  python rl_grasp_eval.py --exp_name thin_ring --num_envs 15 --max_steps 400 --file thin_ring.scenic
 """
 
 # Training configuration parameters
@@ -22,7 +22,6 @@ model scenic.simulators.genesis.model
 box_workspace = CircularRegion((0.0, 0.0, 0.0), radius=0.8)
 
 # For RL Training, ground plane is defined in rl_grasp_env.py
-#ground = new GenesisPlane at (0, 0, 0)
 
 # Define target object
 box = new GenesisBox in box_workspace,
@@ -34,9 +33,9 @@ box = new GenesisBox in box_workspace,
     with collision False,
     with fixed True
 
-# Define robot with target
+# Define robot (box target defined in rl_grasp_env.py)
 robot = new GenesisPanda at (0, 0, 0),
-    with target_object box,
     with target_offset Vector(0, 0, 0.15)  # 15cm hover above box
 
-require distance from robot to box > 0.6  # ensure box is at least 0.7m from origin
+require distance from robot to box > 0.6  # ensure box is at least 0.6m from origin
+

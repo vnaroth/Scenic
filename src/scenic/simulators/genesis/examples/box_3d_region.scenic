@@ -25,7 +25,7 @@ model scenic.simulators.genesis.model
 # Define a 3D box workspace that allows cubes to spawn at varying heights
 # BoxRegion(dimensions=(width, length, height), position=(x, y, z))
 box_workspace = BoxRegion(
-    dimensions=(1.3, 1.3, 1.7),    # 1.3m x 1.3m x 1.7m box
+    dimensions=(1.3, 1.3, 1.4),    # 1.3m x 1.3m x 1.4m box
     position=(0.0, 0.0, 0.2)       # centered at origin, lifted 0.2m up
 )
 
@@ -37,13 +37,12 @@ box = new GenesisBox in box_workspace,
     with yaw Normal(-180 deg, 180 deg),    
     with pitch Range(-30 deg, 30 deg),     # Allow some pitch variation
     with friction 0.5,            
-    with collision False,          
-    with fixed True
+    with collision False,
+    with fixed True                        # Stationary 
 
-# Define robot with target
+# Define robot (box target defined in rl_grasp_env.py)
 robot = new GenesisPanda at (0, 0, 0),
-    with target_object box,
     with target_offset Vector(0, 0, 0.15)  # 15cm hover above box
 
 # Ensure box is at reasonable distance from origin (not too close to robot base)
-require math.sqrt(box.position.x ** 2 + box.position.y ** 2) > 0.3
+require distance from robot to box > 0.6  # ensure box is at least 0.7m from origin
