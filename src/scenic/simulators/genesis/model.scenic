@@ -75,7 +75,7 @@ class GenesisRobot(GenesisObject):
     length: 0.30
     height: 1.10
     
-    robot_file: "/Users/pescado/traffic_sim/Genesis/genesis/assets/xml/franka_emika_panda/panda.xml"  # Path to MJCF/URDF file
+    robot_file: "xml/franka_emika_panda/panda.xml"  # Path to MJCF/URDF file    
     def makeMorph(self):
         """Create a Genesis Robot morph from MJCF/URDF file."""
         position = (self.position.x, self.position.y, self.position.z)

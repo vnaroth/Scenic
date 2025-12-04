@@ -30,8 +30,8 @@ box = new GenesisBox in box_workspace,
     with height 0.06,
     with yaw Normal(-180 deg, 180 deg),    
     with friction 0.5,
-    with collision False,
-    with fixed True
+    with collision True,
+    with fixed False
 
 # Define robot (box target defined in rl_grasp_env.py)
 robot = new GenesisPanda at (0, 0, 0),

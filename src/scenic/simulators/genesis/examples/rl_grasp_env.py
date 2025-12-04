@@ -64,7 +64,26 @@ class ScenicRLGraspEnv:
         if self.target_offset_from_scenic is not None:
             self.hover_offset_z = self.target_offset_from_scenic.z
         
-        # Build Genesis scene (matching Scenic-Genesis working implementation)
+        # Build Genesis scene
+        # Note: BatchRenderer removed for Genesis 0.3.7 compatibility
+        self._visualize_camera = env_cfg.get("visualize_camera", False)
+        
+        # Camera position: use configurable height for viewing spaced environments
+        camera_height = env_cfg.get("camera_height", 2.5)
+        top_down_view = env_cfg.get("top_down_camera", False)
+        grid_center = env_cfg.get("grid_center", (0.0, 0.0))
+        
+        if top_down_view:
+            # Top-down view: camera directly above grid center, looking straight down
+            camera_pos = (grid_center[0], grid_center[1], camera_height)
+            camera_lookat = (grid_center[0], grid_center[1], 0.0)
+            camera_fov = 60  # Wider FOV to capture more of the plane
+        else:
+            # Default angled view
+            camera_pos = (camera_height * 0.8, 0.0, camera_height)
+            camera_lookat = (0.0, 0.0, 0.5)
+            camera_fov = 40
+        
         self.scene = gs.Scene(
             sim_options=gs.options.SimOptions(dt=self.ctrl_dt, substeps=2),
             rigid_options=gs.options.RigidOptions(
@@ -73,14 +92,14 @@ class ScenicRLGraspEnv:
                 enable_collision=True,
                 enable_joint_limit=True,
             ),
-            # render up to 10 envs
-            #vis_options=gs.options.VisOptions(rendered_envs_idx=list(range(min(10, self.num_envs)))),
-            vis_options=gs.options.VisOptions(rendered_envs_idx=list(range(self.num_envs))),
+            vis_options=gs.options.VisOptions(
+                rendered_envs_idx=list(range(min(env_cfg.get("max_rendered_envs", 10), self.num_envs)))
+            ),
             viewer_options=gs.options.ViewerOptions(
                 res=(1280, 720),
-                camera_pos=(2.0, 0.0, 2.5),
-                camera_lookat=(0.0, 0.0, 0.5),
-                camera_fov=40,
+                camera_pos=camera_pos,
+                camera_lookat=camera_lookat,
+                camera_fov=camera_fov,
             ),
             show_viewer=show_viewer,
         )
@@ -105,17 +124,19 @@ class ScenicRLGraspEnv:
         self.object_entity = self._create_scenic_object()
         
         # Add visualization camera if recording is enabled
-        if env_cfg.get("visualize_camera", False):
+        if self._visualize_camera:
+            # Use same camera settings as viewer for consistency
             self.vis_cam = self.scene.add_camera(
                 res=(1280, 720),
-                pos=(1.5, 0.0, 1.75),
-                lookat=(0.0, 0.0, 0.0),
-                fov=60,
+                pos=camera_pos,
+                lookat=camera_lookat,
+                fov=camera_fov,
                 GUI=True,
             )
         
         # Build scene with parallel environments
-        self.scene.build(n_envs=env_cfg["num_envs"])
+        env_spacing = env_cfg.get("env_spacing", (0.0, 0.0))  # Default: no spacing (all envs overlap)
+        self.scene.build(n_envs=env_cfg["num_envs"], env_spacing=env_spacing)
         
         # Setup robot control (must be called after scene.build)
         self._setup_robot()
@@ -147,7 +168,7 @@ class ScenicRLGraspEnv:
         # Generate ONE Scenic scene to get object definitions
         scene, _ = self.scenario.generate()
         
-        # Find the GenesisBox object in the scene, is this the best way?
+        # Find the GenesisBox object in the scene
         box_obj = None
         for obj in scene.objects:
             if obj.__class__.__name__ == 'GenesisBox':
@@ -157,35 +178,39 @@ class ScenicRLGraspEnv:
         if box_obj is None:
             raise ValueError("No GenesisBox found in .scenic file")
         
-        # Create Genesis morph from Scenic object (gets size, collision)
-        morph = box_obj.makeMorph()
+        # Create Genesis morph directly (matching Genesis grasp_env.py)
+        # Use env_cfg overrides for collision/fixed if available
+        box_collision = self.env_cfg.get("box_collision", getattr(box_obj, 'collision', True))
+        box_fixed = self.env_cfg.get("box_fixed", getattr(box_obj, 'fixed', False))
         
-        # Create material with Scenic-defined properties
-        material = gs.materials.Rigid(
-            rho=getattr(box_obj, 'density', 200.0),
-            friction=getattr(box_obj, 'friction', 1.0)
+        morph = gs.morphs.Box(
+            size=(box_obj.width, box_obj.length, box_obj.height),
+            pos=(float(box_obj.position.x), float(box_obj.position.y), float(box_obj.position.z)),
+            fixed=box_fixed,
+            collision=box_collision,
         )
         
-        # Create surface with Scenic-defined color (if present)
-        surface = None
-        if hasattr(box_obj, 'color') and box_obj.color is not None:
-            surface = gs.surfaces.Rough(
-                diffuse_texture=gs.textures.ColorTexture(
-                    color=tuple(box_obj.color)
-                ),
-            )
+        if self.verbosity >= 1:
+            print(f"Box collision={box_collision}, fixed={box_fixed}")
         
-        # Add entity to Genesis scene
-        if surface is not None:
-            entity = self.scene.add_entity(morph=morph, material=material, surface=surface)
-        else: # no color given
-            entity = self.scene.add_entity(morph=morph, material=material)
+        # Create surface with color (matching Genesis grasp_env.py)
+        surface = gs.surfaces.Rough(
+            diffuse_texture=gs.textures.ColorTexture(
+                color=tuple(getattr(box_obj, 'color', (1.0, 0.0, 0.0)))  # Default red like Genesis
+            ),
+        )
+        
+        # Add entity to Genesis scene (no custom material, matching Genesis)
+        entity = self.scene.add_entity(
+            morph=morph,
+            # material commented out to match Genesis grasp_env.py
+            surface=surface,
+        )
         
         if self.verbosity >= 1:
             print(f"Created object entity from Scenic:")
             print(f"  Size: ({box_obj.width}, {box_obj.length}, {box_obj.height})")
-            print(f"  Color: {getattr(box_obj, 'color', 'None')}")
-            print(f"  Friction: {getattr(box_obj, 'friction', 1.0)}")
+            print(f"  Color: {getattr(box_obj, 'color', (1.0, 0.0, 0.0))}")
         
         return entity
     

@@ -9,6 +9,12 @@ Usage:
 
 import argparse
 import os
+
+# Set GPU device BEFORE any CUDA imports (Genesis, PyTorch, etc.)
+# Change this value to use a different GPU
+GPU_ID = '2'
+os.environ['CUDA_VISIBLE_DEVICES'] = GPU_ID
+
 import re
 import pickle
 from importlib import metadata
@@ -43,8 +49,7 @@ def main():
     parser.add_argument("--max_iterations", type=int, default=300)
     args = parser.parse_args()
     
-    # Use CPU backend for macOS compatibility
-    gs.init(backend=gs.cpu, logging_level="warning", precision="32")
+    gs.init(backend=gs.gpu, logging_level="warning", precision="32")
     
     # === Task configs and training configs ===
     env_cfg, reward_scales, robot_cfg = get_task_cfgs()

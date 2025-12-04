@@ -10,7 +10,14 @@ Usage:
 """
 
 import argparse
+import math
 import os
+
+# Set GPU device BEFORE any CUDA imports (Genesis, PyTorch, etc.)
+# Change this value to use a different GPU
+GPU_ID = '2'
+os.environ['CUDA_VISIBLE_DEVICES'] = GPU_ID
+
 import re
 import pickle
 from datetime import datetime
@@ -90,13 +97,17 @@ def main():
                        help="Record video during evaluation")
     parser.add_argument("--file", type=str, default="rl_grasp.scenic",
                        help="Scenic file to evaluate (default: rl_grasp.scenic)")
+    parser.add_argument("--env_spacing", type=float, nargs=2, default=None,
+                       metavar=('X', 'Y'),
+                       help="Spacing between parallel environments in X and Y (default: overlapping)")
+    parser.add_argument("--camera_height", type=float, default=None,
+                       help="Camera height for viewing spaced environments (default: auto-calculated when env_spacing is set)")
     args = parser.parse_args()
 
     # Set PyTorch default dtype to float32 for better performance
     torch.set_default_dtype(torch.float32)
 
-    # Initialize Genesis with CPU backend for macOS compatibility
-    gs.init(backend=gs.cpu, logging_level="warning", precision="32")
+    gs.init(backend=gs.gpu, logging_level="warning", precision="32")
 
     # Load configurations from training
     log_dir = Path("logs") / f"{args.exp_name}_rl"
@@ -117,6 +128,29 @@ def main():
     env_cfg["box_collision"] = True  # Enable collision for more realistic behavior
     env_cfg["box_fixed"] = False  # Allow box to move
     env_cfg["visualize_camera"] = args.record  # Enable camera for video recording
+    env_cfg["max_rendered_envs"] = args.num_envs  # Render all environments
+    
+    # Space out parallel environments if requested
+    if args.env_spacing is not None:
+        env_cfg["env_spacing"] = tuple(args.env_spacing)
+        env_cfg["top_down_camera"] = True  # Use top-down view for spaced environments
+        
+        # Calculate grid layout for camera positioning
+        n_envs_per_row = math.ceil(math.sqrt(args.num_envs))
+        n_rows = math.ceil(args.num_envs / n_envs_per_row)
+        
+        # Grid center: environments are placed from (0,0) to ((n_rows-1)*spacing_x, (n_cols-1)*spacing_y)
+        grid_center_x = (n_rows - 1) * args.env_spacing[0] / 2.0
+        grid_center_y = (n_envs_per_row - 1) * args.env_spacing[1] / 2.0
+        env_cfg["grid_center"] = (grid_center_x, grid_center_y)
+        
+        # Auto-calculate camera height if not specified
+        if args.camera_height is None:
+            grid_extent = max(args.env_spacing[0] * n_rows, args.env_spacing[1] * n_envs_per_row)
+            args.camera_height = max(2.5, grid_extent * 1.2)  # At least 2.5m, or 1.2x grid extent
+    
+    if args.camera_height is not None:
+        env_cfg["camera_height"] = args.camera_height
     
     # Load Scenic scenario
     if os.path.isabs(args.file):
@@ -138,7 +172,7 @@ def main():
         env_cfg=env_cfg,
         reward_cfg=reward_cfg,
         robot_cfg=robot_cfg,
-        show_viewer=True,  # Always show viewer for evaluation
+        show_viewer=False,  # Always show viewer for evaluation
     )
     
     # Load trained policy
@@ -147,6 +181,11 @@ def main():
     print(f"\n{'='*60}")
     print(f"Starting evaluation:")
     print(f"  Environments: {args.num_envs}")
+    print(f"  Environment spacing: {args.env_spacing if args.env_spacing else 'overlapping (default)'}")
+    if args.env_spacing:
+        print(f"  Grid center: ({env_cfg['grid_center'][0]:.1f}, {env_cfg['grid_center'][1]:.1f})")
+    if args.camera_height:
+        print(f"  Camera height: {args.camera_height:.1f}m")
     print(f"  Max steps: {args.max_steps}")
     print(f"  Experiment: {args.exp_name}")
     print(f"{'='*60}\n")
