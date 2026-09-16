@@ -191,6 +191,49 @@ class Simulator(abc.ABC):
             )
         return simulation
 
+    def simulateFromScenario(
+        self,
+        scenario,
+        *,
+        maxSteps=None,
+        maxIterations=1,
+        timestep=None,
+        verbosity=None,
+        raiseGuardViolations=False,
+        replay=None,
+        enableReplay=True,
+        enableDivergenceCheck=False,
+        divergenceTolerance=0,
+        continueAfterDivergence=False,
+        allowPickle=False,
+    ):
+        """Run a simulation by sampling a scene from a `Scenario`.
+
+        Default implementation samples one scene using `Scenario.generate` and then
+        delegates to `simulate`. Simulator backends may override this to implement
+        custom sampling strategies (e.g., batched scene sampling).
+        """
+        if verbosity is None:
+            verbosity = errors.verbosityLevel
+        try:
+            scene, _ = scenario.generate(maxIterations=maxIterations, verbosity=verbosity)
+        except RejectionException:
+            return None
+        return self.simulate(
+            scene,
+            maxSteps=maxSteps,
+            maxIterations=1,
+            timestep=timestep,
+            verbosity=verbosity,
+            raiseGuardViolations=raiseGuardViolations,
+            replay=replay,
+            enableReplay=enableReplay,
+            enableDivergenceCheck=enableDivergenceCheck,
+            divergenceTolerance=divergenceTolerance,
+            continueAfterDivergence=continueAfterDivergence,
+            allowPickle=allowPickle,
+        )
+
     def replay(self, scene, replay, **kwargs):
         """Replay a simulation.
 

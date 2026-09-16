@@ -42,6 +42,16 @@ The simulator is compatible with scenarios written using Scenic's :ref:`driving_
 For more information, refer to the documentation of the `scenic.simulators.metadrive` module.
 
 
+Genesis
+-------
+
+Scenic supports the `Genesis <https://genesis-embodied-ai.github.io/>`_ physics engine for general-purpose robotics and physics simulation.
+This interface enables dynamic scenarios with rigid and soft bodies and provides a small set of manipulation behaviors.
+Genesis is optional and must be installed separately.
+
+To use the interface programmatically or from Scenic scenarios, see `scenic.simulators.genesis` and the world model `scenic.simulators.genesis.model`.
+
+
 Built-in Newtonian Simulator
 ----------------------------
 

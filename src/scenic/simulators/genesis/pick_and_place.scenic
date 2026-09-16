@@ -78,6 +78,7 @@ behavior PickAndRotate(pick_pos=None, pre_grasp_offset=0.23, reach_offset=0.11, 
 
 # Robot - position automatically adapts to cube's randomly sampled position
 robot = new GenesisRobot at robot_base,
-    with robot_file "xml/franka_emika_panda/panda.xml",
+    with robot_file "xml/franka_emika_panda/panda.xml",  
+    #with robot_file "xml/universal_robots_ur5e/ur5e.xml",
     with behavior PickAndRotate(pick_pos=[cube.position.x, cube.position.y, cube.position.z])
 

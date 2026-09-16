@@ -228,9 +228,11 @@ def runSimulation(scene):
     if args.verbosity >= 1:
         print(f"  Beginning simulation of {scene.dynamicScenario}...")
     try:
+        # Prefer simulator-provided sampling if available (enables batched sampling).
         simulation = errors.callBeginningScenicTrace(
-            lambda: simulator.simulate(
-                scene,
+            # TODO: return to simulate(scene) later, this is just a placeholder
+            lambda: simulator.simulateFromScenario(
+                scenario,
                 maxSteps=args.time,
                 verbosity=args.verbosity,
                 maxIterations=args.max_sims_per_scene,

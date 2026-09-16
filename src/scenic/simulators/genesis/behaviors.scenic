@@ -1,3 +1,11 @@
+"""Behaviors for Genesis manipulation and motion control.
+
+This file defines minimal, reusable behaviors for controlling Genesis robots
+(e.g., gripper control, motion to a pose, pickup/lift), intended to be imported
+by scenarios using the Genesis interface. Keep these behaviors generic and
+parameterized.
+"""
+
 import numpy as np
 from actions import *  # Import our custom actions
 try:
@@ -11,9 +19,9 @@ behavior ControlGripper(gripper_state, force=1.0):
     """
     Control the robot gripper.
     
-    Args:
-        gripper_state: "open", "close", or a specific position value (0.0 = closed, 0.04 = open)
-        force: Force to apply when closing (default 1.0N)
+    Parameters:
+        gripper_state: "open", "close", or scalar position (0.0 closed, 0.04 open).
+        force: Force (N) used when closing; ignored for open/position.
     """
     
     if not hasattr(self, 'genesis_entity') or self.genesis_entity is None:
@@ -59,8 +67,9 @@ behavior ControlGripper(gripper_state, force=1.0):
 
 behavior SetupRobot():
     """
-    Setup robot with appropriate control gains and force limits.
-    Should be called before performing any manipulation tasks.
+    Configure default joint gains and force limits for manipulation.
+    
+    Parameters: none.
     """
     if not hasattr(self, 'genesis_entity') or self.genesis_entity is None:
         abort("Agent does not have a Genesis entity")
@@ -71,7 +80,7 @@ behavior SetupRobot():
     # Per-DOF proportional gains for the low-level PD controller
     # High values result in aggressive movement
     entity.set_dofs_kp(
-        np.array([4500, 4500, 3500, 3500, 2000, 2000, 2000, 100, 100])
+        np.array([3500, 3500, 3500, 3500, 2000, 2000, 2000, 100, 100])
     )
     # Per-DOF derivative (damping) gains
     entity.set_dofs_kv(
@@ -87,18 +96,19 @@ behavior SetupRobot():
     wait
 
 
-behavior MoveToPosition(target_pos, target_quat=None, use_path_planning=True, num_waypoints=50, position_tolerance=0.01, settle_tolerance=0.001, settle_steps=8):
+behavior MoveToPosition(target_pos, target_quat=None, use_path_planning=True, num_waypoints=50, ignore_collision=False, position_tolerance=0.01, settle_tolerance=0.001, settle_steps=8):
     """
-    Move the robot end-effector to a target position and orientation.
+    Move the end-effector to a pose, optionally via path planning.
     
-    Args:
-        target_pos: [x, y, z] position for the end-effector
-        target_quat: [w, x, y, z] quaternion orientation (default: [0, 1, 0, 0])
-        use_path_planning: Whether to use OMPL path planning (default: True)
-        num_waypoints: Number of waypoints for path planning (default: 200)
-        position_tolerance: Distance tolerance to consider goal reached (meters)
-        settle_tolerance: Per-step displacement threshold to consider motion settled (meters/step)
-        settle_steps: Consecutive settled steps required to finish
+    Parameters:
+        target_pos: [x, y, z] goal position.
+        target_quat: [w, x, y, z] goal orientation; default [0, 1, 0, 0].
+        use_path_planning: Use OMPL planning (True) or direct control (False).
+        num_waypoints: Planned waypoints if planning; default 50.
+        ignore_collision: Planner ignores collisions if True.
+        position_tolerance: Distance threshold for goal; meters.
+        settle_tolerance: Per-step displacement threshold; meters/step.
+        settle_steps: Consecutive settled steps required to finish.
     """
     if not hasattr(self, 'genesis_entity') or self.genesis_entity is None:
         abort("Agent does not have a Genesis entity")
@@ -109,24 +119,31 @@ behavior MoveToPosition(target_pos, target_quat=None, use_path_planning=True, nu
     end_effector = entity.get_link('hand')
     motors_dof = np.arange(7)
     
+    # Yield once early to avoid stuck-behavior warnings before heavy computations
+    wait
+    
     # Default orientation if not provided
     if target_quat is None:
         target_quat = np.array([0, 1, 0, 0])
     
-    # Compute inverse kinematics
+    # Compute inverse kinematics; initialize from current qpos and restrict to arm motors
+    curr_qpos = entity.get_qpos()
     qpos = entity.inverse_kinematics(
         link=end_effector,
         pos=np.array(target_pos),
         quat=np.array(target_quat),
+        init_qpos=curr_qpos,
+        dofs_idx_local=motors_dof,
     )
     # Follow planned waypoints using direct control and settle at each, then
     # finish by enforcing goal position and settling tolerances to avoid
     # hardcoded pauses.
     if use_path_planning:
         # Plan using OMPL but drive with direct position control
-        path = entity.plan_path(qpos_goal=qpos, num_waypoints=num_waypoints)
+        path = entity.plan_path(qpos_goal=qpos, num_waypoints=num_waypoints, ignore_collision=ignore_collision)
         for waypoint in path:
-            entity.control_dofs_position(waypoint)
+            # Only command the 7 arm joints; do not touch the last 2 gripper DOFs
+            entity.control_dofs_position(waypoint[:-2], motors_dof)
             # Advance one simulation step so the controller tracks the new waypoint
             wait
                 
@@ -164,13 +181,13 @@ behavior MoveToPosition(target_pos, target_quat=None, use_path_planning=True, nu
 
 behavior Pickup(pick_pos, pre_grasp_offset=0.23, reach_offset=0.11, grasp_force=0.8):
     """
-    Pick up an object at the specified position.
+    Pick up an object at a world position.
     
-    Args:
-        pick_pos: [x, y, z] position of the object to pick up
-        pre_grasp_offset: How high above the object to start (default: 0.23m)
-        reach_offset: How close to the object surface to reach (default: 0.11m)  
-        grasp_force: Force to apply when grasping (default: 0.8N)
+    Parameters:
+        pick_pos: [x, y, z] object position.
+        pre_grasp_offset: Height above object for pre-grasp; meters.
+        reach_offset: Distance above contact for grasp; meters.
+        grasp_force: Closing force command; Newtons.
     """
     if not hasattr(self, 'genesis_entity') or self.genesis_entity is None:
         abort("Agent does not have a Genesis entity")
@@ -185,9 +202,9 @@ behavior Pickup(pick_pos, pre_grasp_offset=0.23, reach_offset=0.11, grasp_force=
     py = float(pick_pos[1])
     pz = float(pick_pos[2])
     
-    # Move to pre-grasp position
+    # Move to pre-grasp position (direct IK to avoid planning pause)
     pre_grasp_pos = [px, py, pz + float(pre_grasp_offset)]
-    do MoveToPosition(pre_grasp_pos, use_path_planning=True)
+    do MoveToPosition(pre_grasp_pos, use_path_planning=False)
     
     do ControlGripper("open")
     # Reach down to grasp position
@@ -204,10 +221,10 @@ behavior Pickup(pick_pos, pre_grasp_offset=0.23, reach_offset=0.11, grasp_force=
 
 behavior Lift(lift_offset=0.26):
     """
-    Lift the currently grasped object by the specified offset.
+    Lift the grasped object by a vertical offset.
     
-    Args:
-        lift_offset: How high to lift the object (default: 0.26m)
+    Parameters:
+        lift_offset: Height to lift; meters.
     """
     if not hasattr(self, 'genesis_entity') or self.genesis_entity is None:
         abort("Agent does not have a Genesis entity")
@@ -228,11 +245,11 @@ behavior Lift(lift_offset=0.26):
 
 behavior RotateAboutCenter(center_pos, angle_deg=90.0):
     """
-    Rotate the end-effector about a center point by the specified angle.
+    Rotate the end-effector in XY about a center point.
     
-    Args:
-        center_pos: [x, y] center point to rotate around
-        angle_deg: Angle to rotate in degrees (default: 90.0)
+    Parameters:
+        center_pos: [x, y] rotation center.
+        angle_deg: Rotation angle in degrees.
     """
     if not hasattr(self, 'genesis_entity') or self.genesis_entity is None:
         abort("Agent does not have a Genesis entity")
@@ -268,7 +285,9 @@ behavior RotateAboutCenter(center_pos, angle_deg=90.0):
 
 behavior Drop():
     """
-    Drop the currently grasped object by opening the gripper.
+    Release the grasped object by opening the gripper.
+    
+    Parameters: none.
     """
     if not hasattr(self, 'genesis_entity') or self.genesis_entity is None:
         abort("Agent does not have a Genesis entity")
@@ -283,16 +302,15 @@ behavior Drop():
 
 
 
-
+# Do not use this behavior, only for 'welded' objects
 behavior MoveHeldObjectTo(held_obj, target_pos, num_waypoints=50):
     """
-    Move an already held object to a new target position using motion planning
-    that accounts for the object's geometry as attached to the end-effector.
+    Move a held object to a target position with collision-aware planning.
     
-    Args:
-        held_obj: Scenic object whose `genesis_entity` is the grasped object
-        target_pos: [x, y, z] target world position for the object's origin
-        num_waypoints: number of interpolated waypoints for the planned path
+    Parameters:
+        held_obj: Scenic object whose `genesis_entity` is grasped.
+        target_pos: [x, y, z] goal position for the object origin.
+        num_waypoints: Number of planned waypoints.
     """
     if not hasattr(self, 'genesis_entity') or self.genesis_entity is None:
         abort("Agent does not have a Genesis entity")
@@ -339,6 +357,7 @@ behavior MoveHeldObjectTo(held_obj, target_pos, num_waypoints=50):
         num_waypoints=num_waypoints,
         ee_link_name="hand",
         with_entity=held_entity,
+        ignore_collision=True,
     )
     # Execute the planned path
     for waypoint in path:

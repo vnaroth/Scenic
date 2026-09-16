@@ -17,6 +17,7 @@ class GenesisObject(Object):
     genesis_entity: None       # Will hold actual Genesis entity after creation
     density: 200.0             # Default density
     friction: 1.0              # Default friction
+    fixed: False               # Whether the object is fixed/static
     
     # Note: Dynamic properties like position, velocity, speed, yaw, pitch, roll,
     # angularVelocity, angularSpeed, elevation are already defined in the base
@@ -45,7 +46,7 @@ class GenesisBox(GenesisObject):
         return gs.morphs.Box(
             size=(self.width, self.length, self.height),
             pos=position,
-            fixed=False  # Make object dynamic, not static
+            fixed=bool(getattr(self, 'fixed', False))
         )
 
 class GenesisPlane(GenesisObject):
@@ -116,7 +117,6 @@ class GenesisRobot(GenesisObject):
     height: 1.10
     
     robot_file: "/Users/pescado/traffic_sim/Genesis/genesis/assets/xml/franka_emika_panda/panda.xml"  # Path to MJCF/URDF file
-    
     def makeMorph(self):
         """Create a Genesis Robot morph from MJCF/URDF file."""
         position = (self.position.x, self.position.y, self.position.z)
@@ -143,17 +143,35 @@ if 'precision' not in globalParameters:
 else:
     precision = globalParameters.precision
 
-# TODO: make substeps a parameter for robotics simulations, not in model.scenic
 # Optional physics substeps to improve stability (solves arm buzzing)
 if 'substeps' not in globalParameters:
     substeps = 5
 else:
     substeps = globalParameters.substeps
 
+# Batched parallelism parameters (optional)
+if 'batch_size' not in globalParameters:
+    batch_size = 0
+else:
+    batch_size = globalParameters.batch_size
+
+if 'env_spacing' not in globalParameters:
+    env_spacing = (1.0, 1.0)
+else:
+    env_spacing = globalParameters.env_spacing
+
+if 'rendered_envs_idx' not in globalParameters:
+    rendered_envs_idx = None
+else:
+    rendered_envs_idx = globalParameters.rendered_envs_idx
+
 # Create the simulator instance that Scenic will use
 simulator GenesisSimulator(
     backend=backend,
     precision=precision,
     show_viewer=show_viewer,
-    substeps=substeps
+    substeps=substeps,
+    batch_size=batch_size,
+    env_spacing=env_spacing,
+    rendered_envs_idx=rendered_envs_idx
 )
