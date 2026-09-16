@@ -15,10 +15,9 @@ param max_iterations = 400
 param vis = False
 param exp_name = "thin_ring"
 
-import math
+# thin_ring.scenic
+
 model scenic.simulators.genesis.model
-
-
 box_workspace = CircularRegion((0.0, 0.0, 0.0), radius=0.8)
 
 # For RL Training, ground plane is defined in rl_grasp_env.py
@@ -29,6 +28,7 @@ box = new GenesisBox in box_workspace,
     with length 0.03,
     with height 0.06,
     with yaw Normal(-180 deg, 180 deg),    
+    with pitch Range(-30 deg, 30 deg),
     with friction 0.5,
     with collision False,
     with fixed True

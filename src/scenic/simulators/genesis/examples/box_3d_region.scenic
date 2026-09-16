@@ -20,6 +20,8 @@ param vis = False
 param exp_name = "box_3d_region"
 
 import math
+
+# box_3d_region.scenic
 model scenic.simulators.genesis.model
 
 # Define a 3D box workspace that allows cubes to spawn at varying heights
